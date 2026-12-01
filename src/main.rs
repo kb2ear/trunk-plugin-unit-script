@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use trunk_recorder_plugin::{CallInfo, ConcludedCall, Host, Manifest, Metrics, Outcome, Plugin, Setup, State, UnitEvent, topic};
+use trunk_recorder_plugin::{CallInfo, ConcludedCall, Host, Manifest, Metrics, Outcome, Plugin, Setup, State, SystemKind, Topic, UnitEvent, UnitWhat};
 
 /// How many runs may wait before events are dropped.
 const QUEUE: usize = 5000;
@@ -70,19 +70,20 @@ impl Action {
             Action::Emergency => "emergency",
         }
     }
-    /// The action for a unit event's `kind`.
-    fn of_kind(kind: &str) -> Option<Action> {
-        Some(match kind {
-            "registration" => Action::On,
-            "deregistration" => Action::Off,
-            "affiliation" => Action::Join,
-            "location" => Action::Location,
-            "acknowledge" => Action::Ackresp,
-            "data_grant" => Action::Data,
-            "answer_request" => Action::AnsReq,
-            "call_alert" => Action::CallAlert,
-            "emergency_alarm" => Action::Emergency,
-            _ => return None,
+    /// The action for what a radio did. A private call, a position, an alias, and what a newer
+    /// recorder tells that this build doesn't know have no Trunk Recorder action: none.
+    fn of(what: &UnitWhat) -> Option<Action> {
+        Some(match what {
+            UnitWhat::Registration => Action::On,
+            UnitWhat::Deregistration => Action::Off,
+            UnitWhat::Affiliation => Action::Join,
+            UnitWhat::Location => Action::Location,
+            UnitWhat::Acknowledge => Action::Ackresp,
+            UnitWhat::DataGrant => Action::Data,
+            UnitWhat::AnswerRequest => Action::AnsReq,
+            UnitWhat::CallAlert => Action::CallAlert,
+            UnitWhat::EmergencyAlarm => Action::Emergency,
+            UnitWhat::PrivateCall | UnitWhat::Position { .. } | UnitWhat::Alias { .. } | UnitWhat::Other => return None,
         })
     }
 }
@@ -461,7 +462,7 @@ impl Plugin for UnitScript {
     fn manifest() -> Manifest {
         Manifest {
             name: "Unit script".into(),
-            subscribe: vec![topic::UNIT.into(), topic::CALL_START.into(), topic::CALL_END.into(), topic::CALL_CONCLUDED.into()],
+            subscribe: vec![Topic::Unit, Topic::CallStart, Topic::CallEnd, Topic::CallConcluded],
             // A system sets these in its own settings (`Own`, on its card); a site of a
             // system with several may set them again for itself (SDK 0.14.0+). Systems
             // and Include conventional systems stay whole-recorder settings.
@@ -482,7 +483,11 @@ impl Plugin for UnitScript {
         let mut left_out = Vec::new();
         let mut lines = Vec::new();
         for s in &setup.systems {
-            let wanted = if chosen.is_empty() { s.kind != "conventional" || setup.config.include_conventional } else { chosen.contains(s.short_name.as_str()) };
+            let wanted = if chosen.is_empty() {
+                s.kind != SystemKind::Conventional || setup.config.include_conventional
+            } else {
+                chosen.contains(s.short_name.as_str())
+            };
             if !wanted {
                 left_out.push(s.short_name.clone());
                 continue;
@@ -537,7 +542,7 @@ impl Plugin for UnitScript {
     }
 
     fn unit(&mut self, e: UnitEvent) {
-        if let Some(action) = Action::of_kind(&e.kind) {
+        if let Some(action) = Action::of(&e.what) {
             let from = Origin { short_name: &e.short_name, system_id: e.system_id, site: &e.site, site_id: e.site_id };
             self.queue(&from, e.unit, action, e.talkgroup);
         }
@@ -599,8 +604,34 @@ mod tests {
         p
     }
 
+    /// What a radio did, from its `kind` as the recorder sends it (so the spellings are checked too).
+    fn what(kind: &str) -> UnitWhat {
+        serde_json::from_value(json!({ "kind": kind })).unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_trunk_recorder_had_no_action_for_runs_nothing() {
+        // A private call, a position, an alias, and a kind a newer recorder tells.
+        let dir = testing::temp_dir("unit-script");
+        let s = script(&dir);
+        let all = json!({ "script": s, "actions": ["on", "off", "join", "call", "location", "ackresp", "data", "ans_req", "call_alert", "emergency"] });
+        let position = UnitEvent { short_name: "sys1".into(), unit: 2, what: UnitWhat::Position { lat: 40.5, lon: -74.4 }, ..Default::default() };
+        let alias = UnitEvent { short_name: "sys1".into(), unit: 3, what: UnitWhat::Alias { text: "ENGINE 1".into() }, ..Default::default() };
+        let out = testing::run::<UnitScript>([
+            HostMessage::Hello(testing::hello(&dir, all)),
+            unit("private_call", 1, Some(9)),
+            HostMessage::Unit(position),
+            HostMessage::Unit(alias),
+            unit("something_new", 4, None),
+            unit("registration", 5, None),
+        ]);
+        assert!(out.ready());
+        assert_eq!(log(&dir), ["sys1 5 on "], "only the registration");
+    }
+
     fn unit(kind: &str, unit: u32, tg: Option<u32>) -> HostMessage {
-        HostMessage::Unit(UnitEvent { short_name: "sys1".into(), kind: kind.into(), unit, talkgroup: tg, ..Default::default() })
+        HostMessage::Unit(UnitEvent { short_name: "sys1".into(), what: what(kind), unit, talkgroup: tg, ..Default::default() })
     }
 
     fn call(id: u32, tg: u32, units: &[u32]) -> CallInfo {
@@ -710,7 +741,7 @@ mod tests {
     }
 
     fn unit_at(site: &str, site_id: u32, kind: &str, unit: u32) -> HostMessage {
-        HostMessage::Unit(UnitEvent { short_name: "sys1".into(), system_id: 7, site: site.into(), site_id, kind: kind.into(), unit, ..Default::default() })
+        HostMessage::Unit(UnitEvent { short_name: "sys1".into(), system_id: 7, site: site.into(), site_id, what: what(kind), unit, ..Default::default() })
     }
 
     #[cfg(unix)]
@@ -839,7 +870,7 @@ mod tests {
         let mut conv = hello.systems[0].clone();
         conv.index = 1;
         conv.short_name = "conv".into();
-        conv.kind = "conventional".into();
+        conv.kind = SystemKind::Conventional;
         hello.systems.push(conv);
         hello
     }
@@ -890,7 +921,7 @@ mod tests {
         let dir = testing::temp_dir("unit-script");
         let s = script(&dir);
         let mut hello = testing::hello(&dir, json!({ "script": s }));
-        hello.systems[0].kind = "conventional".into();
+        hello.systems[0].kind = SystemKind::Conventional;
         let out = testing::run::<UnitScript>([HostMessage::Hello(hello)]);
         assert!(!out.ready());
         assert!(out.status().is_some_and(|(_, m)| m.contains("Include conventional")));

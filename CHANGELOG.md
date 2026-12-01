@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0]
+
+- **For Trunk Recorder Pro 0.6.0 and later**, whose plugin messages changed (plugin SDK 0.19.0):
+  built on plugin SDK 0.20.0, so a newer recorder's new names (a system kind, an event a radio
+  sends) read as unknown rather than stopping the plugin. For 0.4.0–0.5.3, stay on 0.2.0.
+- What a radio did now comes as the SDK's `UnitWhat`: the actions passed to the script are the
+  same. A private call, a position, an alias, and what a newer recorder tells that this build
+  doesn't know run nothing, as Trunk Recorder had no action for them.
+- A recorded call heard only on a site the plugin is off for now reaches it (0.6.0 sends a call by
+  its system), and is counted **Skipped**.
+- CI: `check_manifest.py` from the plugin template (every SDK topic, and `wav` among audio formats).
+
 ## [0.2.0]
 
 - **A script for each site.** A system with several sites has a row for each on its card, where a

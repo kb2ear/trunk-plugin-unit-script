@@ -4,6 +4,9 @@ A [Trunk Recorder Pro](https://github.com/TrunkRecorder/trunk-recorder-pro) plug
 Trunk Recorder–style `unitScript` for radio activity, so scripts written for Trunk Recorder's
 `unitScript` work unchanged.
 
+Needs Trunk Recorder Pro 0.6.0 or later (plugin SDK 0.19.0+). For 0.4.0–0.5.3, use unit-script
+0.2.0.
+
 For each event it runs:
 
     <script> <shortName> <radioID> <action> <talkgroup>
@@ -18,7 +21,8 @@ For each event it runs:
 | call alert, emergency alarm | `call_alert`, `emergency` | as sent |
 
 Only the actions ticked under **Actions** are passed on; by default `on`, `off`, `join`, `call`
-and `location`.
+and `location`. What else the recorder tells of a radio (a private call, its position, its talker
+alias) has no Trunk Recorder action, and runs nothing.
 
 `shortName` is the system's short name, except on a system with several sites, where it is the
 name of the site the event came from (in Trunk Recorder each site was a system of its own). A
@@ -60,8 +64,7 @@ Events go by the site they came from: a unit event by the site whose control cha
 call's radios by the site that had the call first, and a recorded call (for the card) by the site
 its copy was kept from. **Systems** and **Include conventional systems** are for the whole
 recorder. The recorder's own switches on the plugin's card (Setup > Plugins) turn it off for a
-system or a site; a call from a site it's off for runs nothing. Sites need Trunk Recorder Pro
-0.4.0 or later (plugin SDK 0.14.0+).
+system or a site; a call from a site it's off for runs nothing.
 
 ## How it runs
 

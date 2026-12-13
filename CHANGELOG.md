@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.3.1]
+
+- Built on plugin SDK 0.23.0, for Trunk Recorder Pro 0.7.0. The actions and variables passed to
+  the script are the same; it still runs on 0.6.x.
+
 ## [0.3.0]
 
 - **For Trunk Recorder Pro 0.6.0 and later**, whose plugin messages changed (plugin SDK 0.19.0):
